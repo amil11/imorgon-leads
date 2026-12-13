@@ -1,6 +1,6 @@
 // Imorgon Leads: everything stays on the phone (IndexedDB) until Andy shares the day's file to Drive.
 'use strict';
-const VERSION = 'v4';
+const VERSION = 'v5';
 const $ = id => document.getElementById(id);
 
 // ---------- storage ----------
@@ -179,6 +179,7 @@ $('save').onclick = async () => {
   if (!hasContent()) { toast('Take a photo or a voice note first'); return; }
   const email = $('email').value.trim();
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { toast('That email looks incomplete'); $('email').focus(); return; }
+  if ($('consent').checked && !email) { toast('Consent is ticked but there is no email'); $('email').focus(); return; }
   if (!localStorage.show) { const s = prompt('Which show is this?', ''); if (s) { localStorage.show = s.trim(); renderShow(); } }
   const now = new Date().toISOString();
   const consent = $('consent').checked;
