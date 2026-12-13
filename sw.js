@@ -1,6 +1,6 @@
 // Offline app shell. Bump VERSION here AND in app.js on every change: the phone then fetches
 // the new files in the background and uses them the next time the app is opened.
-const VERSION = 'v3';
+const VERSION = 'v4';
 const SHELL = ['./', 'index.html', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/wordmark.png'];
 

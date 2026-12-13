@@ -1,6 +1,6 @@
 // Imorgon Leads: everything stays on the phone (IndexedDB) until Andy shares the day's file to Drive.
 'use strict';
-const VERSION = 'v3';
+const VERSION = 'v4';
 const $ = id => document.getElementById(id);
 
 // ---------- storage ----------
@@ -236,6 +236,7 @@ async function renderSend() {
   $('sendSummary').textContent = n ? `${n} lead${n > 1 ? 's' : ''} not yet sent.` : (ls.length ? 'Everything has been sent.' : 'No leads yet.');
   $('sendBtn').disabled = !n;
   $('ver').textContent = `Imorgon Leads ${VERSION} · ${ls.length} on this phone`;
+  renderUpload();
 }
 $('sendBtn').onclick = async () => send((await allLeads()).filter(l => !l.sentAt));
 $('resendBtn').onclick = async () => send(await allLeads());
@@ -249,35 +250,99 @@ $('clearBtn').onclick = async () => {
 
 const b64 = blob => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(blob); });
 
-async function send(leads) {
-  if (!leads.length) { toast('Nothing to send'); return; }
-  leads.sort((a, b) => a.created.localeCompare(b.created));
-  const out = [];
-  for (const l of leads) {
-    out.push({ id: l.id, show: l.show, created: l.created, name: l.name, org: l.org, email: l.email,
-      consent: l.consent, consentAt: l.consentAt, consentText: l.consentText, interest: l.interest, wants: l.wants, note: l.note,
-      photo: l.photo ? await b64(l.photo) : null, clips: await Promise.all(l.clips.map(b64)) });
-  }
-  const shows = [...new Set(leads.map(l => l.show).filter(Boolean))].join(' + ') || 'Show';
-  const t = new Date(), p = n => String(n).padStart(2, '0');
-  const stamp = `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())} ${p(t.getHours())}${p(t.getMinutes())}`;
-  const fname = `${stamp} ${shows} leads.html`.replace(/[\\/:*?"<>|]/g, '-');
-  const file = new File([exportHtml(out, shows)], fname, { type: 'text/html' });
+// The upload link is "<Apps Script web app URL>#<key>", kept only on this phone (never in the code).
+const uploadCfg = () => { const v = localStorage.upload || ''; const i = v.indexOf('#'); return i > 0 ? { url: v.slice(0, i), key: v.slice(i + 1) } : null; };
+const PART_LIMIT = 25 * 1024 * 1024;   // keep each file well under the Apps Script request limit
 
-  let shared = false;
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: fname }); shared = true; }
-    catch (e) { if (e.name === 'AbortError') { toast('Not sent'); return; } }
+// mode: 'upload' (one tap, straight into the Leads folder) or 'share' (Android share menu)
+async function send(leads, mode) {
+  if (!leads.length) { toast('Nothing to send'); return; }
+  mode = mode || (uploadCfg() ? 'upload' : 'share');
+  leads.sort((a, b) => a.created.localeCompare(b.created));
+  const btn = $('sendBtn'); btn.disabled = true; btn.textContent = 'Sending…';
+  try {
+    // Pack leads into parts under PART_LIMIT.
+    const parts = [[]]; let size = 0;
+    for (const l of leads) {
+      const o = { id: l.id, show: l.show, created: l.created, name: l.name, org: l.org, email: l.email,
+        consent: l.consent, consentAt: l.consentAt, consentText: l.consentText, interest: l.interest, wants: l.wants, note: l.note,
+        photo: l.photo ? await b64(l.photo) : null, clips: await Promise.all(l.clips.map(b64)) };
+      const n = JSON.stringify(o).length;
+      if (size + n > PART_LIMIT && parts[parts.length - 1].length) { parts.push([]); size = 0; }
+      parts[parts.length - 1].push({ lead: l, out: o }); size += n;
+    }
+    const t = new Date(), p = n => String(n).padStart(2, '0');
+    const stamp = `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())} ${p(t.getHours())}${p(t.getMinutes())}`;
+    let done = 0;
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      const shows = [...new Set(part.map(x => x.lead.show).filter(Boolean))].join(' + ') || 'Show';
+      const fname = `${stamp} ${shows} leads${parts.length > 1 ? ` part ${i + 1} of ${parts.length}` : ''}.html`.replace(/[\\/:*?"<>|]/g, '-');
+      const html = exportHtml(part.map(x => x.out), shows);
+      if (mode === 'upload') {
+        if (!(await uploadOne(fname, html))) break;
+      } else {
+        const ok = await shareOne(fname, html);
+        if (!ok) break;
+      }
+      const now = new Date().toISOString();
+      for (const x of part) { x.lead.sentAt = now; await putLead(x.lead); }
+      done += part.length;
+    }
+    if (done) toast(`${done} lead${done > 1 ? 's' : ''} ${mode === 'upload' ? 'saved to Drive › Leads' : 'sent'}`);
+  } finally {
+    btn.textContent = 'Send to Drive'; renderSend();
   }
-  if (!shared) {           // desktop or share refused: download instead
-    const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = fname; a.click();
-    shared = true;
-  }
-  const now = new Date().toISOString();
-  for (const l of leads) { l.sentAt = now; await putLead(l); }
-  toast(`${leads.length} lead${leads.length > 1 ? 's' : ''} sent`);
-  renderSend();
 }
+
+async function uploadOne(name, html) {
+  const cfg = uploadCfg();
+  try {
+    // A plain-text body keeps this a "simple" request, so the browser sends it without a CORS preflight.
+    const r = await fetch(cfg.url, { method: 'POST', body: JSON.stringify({ key: cfg.key, name, html }) });
+    const j = await r.json();
+    if (j.ok) return true;
+    toast(j.error === 'key' ? 'Upload link is wrong: set it up again' : `Drive said no (${j.error})`);
+  } catch (e) {
+    toast(navigator.onLine ? 'Upload failed: try again, or use Share instead' : 'No signal: leads are safe, send later');
+  }
+  return false;
+}
+
+async function shareOne(fname, html) {
+  const file = new File([html], fname, { type: 'text/html' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: fname }); return true; }
+    catch (e) { if (e.name === 'AbortError') { toast('Not sent'); return false; } }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = fname; a.click();   // desktop
+  return true;
+}
+
+// ---------- upload link setup ----------
+function renderUpload() {
+  const on = !!uploadCfg();
+  $('uploadState').textContent = on ? 'Connected: Send puts the file straight into Drive › Trade Shows › Leads.'
+                                    : 'Not set up: Send uses the share menu.';
+  $('shareBtn').style.display = on ? 'block' : 'none';
+}
+function setUpload(v) {
+  v = (v || '').trim();
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec#[\w-]{20,}$/.test(v)) { toast('That is not an upload code'); return false; }
+  localStorage.upload = v; renderUpload(); toast('Drive upload connected'); return true;
+}
+$('uploadSave').onclick = () => { if (setUpload($('uploadInput').value)) $('uploadInput').value = ''; };
+$('uploadScan').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  if (!('BarcodeDetector' in window)) { toast('This browser cannot read codes: paste it instead'); return; }
+  try {
+    const codes = await new BarcodeDetector({ formats: ['qr_code'] }).detect(await createImageBitmap(f));
+    if (!codes.length) { toast('No code found: try again, closer'); return; }
+    setUpload(codes[0].rawValue);
+  } catch { toast('Could not read the code'); }
+};
+$('uploadForget').onclick = () => { if (confirm('Disconnect Drive upload on this phone?')) { delete localStorage.upload; renderUpload(); } };
+$('shareBtn').onclick = async () => send((await allLeads()).filter(l => !l.sentAt), 'share');
 
 // One self-contained file: opens in any browser as a lead sheet, and the data block is machine-readable.
 function exportHtml(leads, shows) {

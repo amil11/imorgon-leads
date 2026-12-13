@@ -135,7 +135,8 @@
     <div class="card">
       <p id="sendSummary"></p>
       <button class="primary" id="sendBtn" type="button">Send to Drive</button>
-      <p class="hint" style="margin-top:10px">Makes one file holding every unsent lead (photos, voice notes, details). In the share menu pick <b>Drive</b>, then the folder <b>Marketing › Trade Shows › Leads</b>.</p>
+      <p class="hint" style="margin-top:10px" id="uploadState"></p>
+      <button class="secondary" id="shareBtn" type="button" style="margin-top:4px">Share instead</button>
     </div>
     <div class="card">
       <p>Send again: every lead on this phone, sent or not.</p>
@@ -144,6 +145,14 @@
     <div class="card">
       <p>Free up space once a show's file is safely in Drive.</p>
       <button class="danger" id="clearBtn" type="button">Delete sent leads from this phone</button>
+    </div>
+    <div class="card stack">
+      <p><b>Drive upload</b>: one-time setup. Scan the setup code Claude shows on the laptop, or paste it.</p>
+      <label class="big" style="min-height:56px;flex-direction:row;font-size:16px">Scan setup code
+        <input id="uploadScan" type="file" accept="image/*" capture="environment"></label>
+      <input id="uploadInput" type="text" placeholder="…or paste the setup code" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button class="secondary" id="uploadSave" type="button">Save code</button>
+      <button class="danger" id="uploadForget" type="button">Disconnect</button>
     </div>
     <div class="card">
       <label class="check"><input id="liveTx" type="checkbox" checked><span>Live transcription while recording. Turn off if voice notes come out silent.</span></label>
