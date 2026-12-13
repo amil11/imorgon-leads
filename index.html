@@ -117,13 +117,16 @@
       <button class="chip" data-v="call back" type="button">Call back</button>
     </div>
 
+    <h2>Email</h2>
+    <label class="check handoff"><input id="consent" type="checkbox"><span id="consentText">Agreed to receive email from Imorgon Medical</span></label>
+    <p class="hint">Tick when they say yes, even with no email typed: we find the address later.</p>
+
     <h2>Hand the phone over</h2>
     <div class="handoff stack">
-      <p>Optional. Ask them to type their own details.</p>
+      <p>Optional. Ask them to type their own details. A typed email is the most reliable.</p>
       <input id="name" type="text" placeholder="Name" autocomplete="off" autocapitalize="words">
       <input id="org" type="text" placeholder="Hospital or practice" autocomplete="off" autocapitalize="words">
       <input id="email" type="email" placeholder="Work email" autocomplete="off" inputmode="email" autocapitalize="off" spellcheck="false">
-      <label class="check"><input id="consent" type="checkbox"><span id="consentText">Yes, Imorgon Medical may email me.</span></label>
     </div>
   </section>
 

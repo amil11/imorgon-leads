@@ -1,6 +1,6 @@
 // Imorgon Leads: everything stays on the phone (IndexedDB) until Andy shares the day's file to Drive.
 'use strict';
-const VERSION = 'v5';
+const VERSION = 'v6';
 const $ = id => document.getElementById(id);
 
 // ---------- storage ----------
@@ -28,7 +28,7 @@ let cur = blank();
 let editing = false;
 function blank() {
   return { id: null, show: localStorage.show || '', created: null, photo: null, clips: [], note: '',
-           name: '', org: '', email: '', consent: false, consentAt: null, consentText: '',
+           name: '', org: '', email: '', consent: false, consentAt: null, consentText: '', consentHow: '',
            interest: '', wants: [], sentAt: null };
 }
 
@@ -179,7 +179,6 @@ $('save').onclick = async () => {
   if (!hasContent()) { toast('Take a photo or a voice note first'); return; }
   const email = $('email').value.trim();
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { toast('That email looks incomplete'); $('email').focus(); return; }
-  if ($('consent').checked && !email) { toast('Consent is ticked but there is no email'); $('email').focus(); return; }
   if (!localStorage.show) { const s = prompt('Which show is this?', ''); if (s) { localStorage.show = s.trim(); renderShow(); } }
   const now = new Date().toISOString();
   const consent = $('consent').checked;
@@ -189,6 +188,7 @@ $('save').onclick = async () => {
     interest: picked('interest')[0] || '', wants: picked('wants'),
     consentAt: consent ? (cur.consent ? cur.consentAt : now) : null,
     consentText: consent ? $('consentText').textContent : '', consent,
+    consentHow: consent ? (email ? 'said yes; typed own email' : 'said yes; no email typed') : '',
   });
   if (editing) cur.sentAt = null;            // changed leads go out again
   await putLead(cur);
@@ -266,7 +266,7 @@ async function send(leads, mode) {
     const parts = [[]]; let size = 0;
     for (const l of leads) {
       const o = { id: l.id, show: l.show, created: l.created, name: l.name, org: l.org, email: l.email,
-        consent: l.consent, consentAt: l.consentAt, consentText: l.consentText, interest: l.interest, wants: l.wants, note: l.note,
+        consent: l.consent, consentAt: l.consentAt, consentText: l.consentText, consentHow: l.consentHow || '', interest: l.interest, wants: l.wants, note: l.note,
         photo: l.photo ? await b64(l.photo) : null, clips: await Promise.all(l.clips.map(b64)) };
       const n = JSON.stringify(o).length;
       if (size + n > PART_LIMIT && parts[parts.length - 1].length) { parts.push([]); size = 0; }
@@ -363,7 +363,7 @@ d.leads.forEach((l,i)=>{const x=document.createElement('div');x.className='l';x.
 (l.photo?'<img src="'+l.photo+'">':'')+'<div><b>'+(i+1)+'. '+e(l.name||'(name from badge)')+'</b> '+e(l.org)+
 '<div class="m">'+e(l.show)+' · '+new Date(l.created).toLocaleString()+(l.interest?' · '+e(l.interest):'')+
 (l.wants.length?' · wants '+e(l.wants.join(', ')):'')+'</div>'+
-(l.email?'<div>'+e(l.email)+(l.consent?' · consent given '+e(new Date(l.consentAt).toLocaleString()):' · no consent ticked')+'</div>':'')+
+(l.email?'<div>'+e(l.email)+'</div>':'')+'<div class="m">'+(l.consent?'Agreed to email ('+e(l.consentHow)+') '+e(new Date(l.consentAt).toLocaleString()):'No email consent')+'</div>'+
 '<p>'+e(l.note)+'</p>'+l.clips.map(c=>'<audio controls src="'+c+'"></audio>').join('')+'</div>';o.append(x)});<\/script>
 </body></html>`;
 }
