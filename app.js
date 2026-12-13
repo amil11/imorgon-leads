@@ -1,6 +1,6 @@
 // Imorgon Leads: everything stays on the phone (IndexedDB) until Andy shares the day's file to Drive.
 'use strict';
-const VERSION = 'v2';
+const VERSION = 'v3';
 const $ = id => document.getElementById(id);
 
 // ---------- storage ----------
@@ -79,7 +79,7 @@ function showPhoto() {
 }
 
 // ---------- voice ----------
-let rec = null, stream = null, chunks = [], started = 0, timer = null, sr = null, srOn = false;
+let rec = null, stream = null, chunks = [], started = 0, timer = null, sr = null, srOn = false, srBroken = false;
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 $('liveTx').checked = localStorage.liveTx !== 'off';
 $('liveTx').onchange = e => { localStorage.liveTx = e.target.checked ? 'on' : 'off'; };
@@ -105,7 +105,7 @@ async function startRec() {
   $('mic').classList.add('rec');
   timer = setInterval(() => { const s = Math.round((Date.now() - started) / 1000);
     $('micLabel').textContent = `Recording ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} · tap to stop`; }, 250);
-  if (SR && $('liveTx').checked) startSR();
+  if (SR && !srBroken && $('liveTx').checked) startSR();
 }
 function stopRec() {
   clearInterval(timer); $('mic').classList.remove('rec'); $('micLabel').textContent = 'Tap to talk';
@@ -123,7 +123,13 @@ function startSR() {
       const n = $('note'); n.value = (n.value ? n.value.replace(/\s*$/, ' ') : '') + t;
     }
   };
-  sr.onerror = e => { if (e.error === 'not-allowed' || e.error === 'audio-capture' || e.error === 'service-not-allowed') srOn = false; };
+  // Brave and some phones have no speech service ('network' / 'service-not-allowed'): give up for this session
+  // instead of restarting in a loop. Silence ('no-speech') is normal and just restarts.
+  sr.onerror = e => {
+    if (e.error === 'no-speech' || e.error === 'aborted') return;
+    srOn = false; srBroken = true;
+    toast('No live transcript in this browser. The recording still works.');
+  };
   sr.onend = () => { if (srOn && rec) try { sr.start(); } catch {} };
   try { sr.start(); } catch { srOn = false; }
 }
